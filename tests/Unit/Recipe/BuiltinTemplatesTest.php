@@ -92,17 +92,83 @@ class BuiltinTemplatesTest extends TestCase
         $this->assertIsCallable($migration);
     }
 
-    /** Сравнение типа идёт по COLUMN_TYPE, иначе varchar(5) и varchar(10) неразличимы. */
-    public function testModifyColumnComparesFullColumnType(): void
+    /** Прежние свойства, о которых новое определение молчит, миграция обязана перенести. */
+    public function testModifyColumnListsPropertiesToKeep(): void
     {
-        $body = (new BuiltinTemplates())->render('modify-column', '20260807_1030__example.php', [
-            'table' => 'sleepandglow_delivery_countries',
-            'column' => 'phone_code',
-            'type' => 'VARCHAR(10) NULL DEFAULT NULL',
+        $keep = function (string $type): array {
+            $body = (new BuiltinTemplates())->render('modify-column', 'x', ['table' => 't', 'column' => 'c', 'type' => $type]);
+            preg_match('~\$keep = (\[.*?\]);~s', $body, $match);
+
+            return eval('return ' . $match[1] . ';');
+        };
+
+        self::assertSame(['null', 'default', 'on update', 'auto_increment', 'comment'], $keep('BIGINT'));
+        self::assertSame(['on update', 'auto_increment', 'comment'], $keep('INT NOT NULL DEFAULT 0'));
+        self::assertSame(['null', 'on update', 'auto_increment', 'comment', 'charset'], $keep('VARCHAR(10) DEFAULT NULL'));
+        self::assertContains('comment', $keep("VARCHAR(20) DEFAULT 'comment'"), 'слово внутри значения — не свойство');
+    }
+
+    /**
+     * @dataProvider badNames
+     *
+     * @param array<string, mixed> $params
+     */
+    public function testNamesOutsideLatinDigitsUnderscoreAreRejected(string $recipe, array $params): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageMatches('~Недопустимое имя~');
+
+        (new BuiltinTemplates())->render($recipe, 'x', $params);
+    }
+
+    /** @return array<string, array{0: string, 1: array<string, mixed>}> */
+    public function badNames(): array
+    {
+        return [
+            'таблица' => ['drop-column', ['table' => 'a`b', 'column' => 'c']],
+            'колонка' => ['drop-column', ['table' => 'a', 'column' => "c\n"  . 'd']],
+            'индекс' => ['drop-index', ['table' => 'a', 'name' => 'i-1']],
+            'колонка индекса' => ['add-index', ['table' => 'a', 'name' => 'i', 'columns' => 'a b(10)']],
+            'список таблиц' => ['drop-tables', ['tables' => 'a,b;c']],
+            'класс' => ['drop-elements', ['names' => 'a', 'class' => 'mod Plugin']],
+        ];
+    }
+
+    /** Текст описания не закрывает докблок и не становится аннотацией. */
+    public function testPurposeStaysInsideComment(): void
+    {
+        $body = (new BuiltinTemplates())->render('empty', 'x.php', [
+            'purpose' => "первая */ echo 1; /*\n@depends 20260101_0000__no.php",
         ]);
 
-        $this->assertStringContainsString('COLUMN_TYPE', $body);
-        $this->assertStringContainsString("'varchar(10)'", $body);
+        $this->assertSyntaxValid($body, 'empty');
+        self::assertStringNotContainsString('@depends', $body);
+        $comments = array_filter(token_get_all($body), static function ($token): bool {
+            return is_array($token) && $token[0] === T_DOC_COMMENT;
+        });
+        self::assertStringContainsString('echo 1;', (string)reset($comments)[1]);
+    }
+
+    /** Имя элемента ищется в том поле, где оно хранится. */
+    public function testElementNameFieldDependsOnClass(): void
+    {
+        $templates = new BuiltinTemplates();
+        $field = ['modTemplate' => 'templatename', 'modCategory' => 'category', 'modChunk' => 'name', 'modMenu' => 'text'];
+        foreach ($field as $class => $name) {
+            $body = $templates->render('drop-elements', 'x', ['names' => 'a', 'class' => $class]);
+            self::assertStringContainsString("\$field = '" . $name . "'", $body);
+        }
+    }
+
+    public function testUniqueFlagIsStrict(): void
+    {
+        $params = ['table' => 't', 'name' => 'i', 'columns' => 'a,b(20)'];
+        $templates = new BuiltinTemplates();
+
+        self::assertStringNotContainsString('ADD UNIQUE', $templates->render('add-index', 'x', $params + ['unique' => 'false']));
+        self::assertStringContainsString("['a' => 0, 'b' => 20]", $templates->render('add-index', 'x', $params));
+        $this->expectException(\InvalidArgumentException::class);
+        $templates->render('add-index', 'x', $params + ['unique' => 'нет']);
     }
 
     /** У уникального индекса перед созданием ищутся дубликаты. */

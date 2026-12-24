@@ -9,7 +9,7 @@
  * (см. `RenameDetector`) и повторно не выполняет.
  *
  * Метки в комментариях файла: `@depends <имя миграции>` — миграция выполнится только
- * после указанной; `@renamed-from <старое имя>` — файл есть та же миграция под новым
+ * после указанных (через запятую или отдельными строками); `@renamed-from <старое имя>` — файл есть та же миграция под новым
  * именем (нужна, если при переименовании менялось и содержимое).
  */
 
@@ -28,6 +28,9 @@ class MigrationFile
 
     /** Содержимое читается лениво и один раз: нужно и для checksum, и для выполнения. */
     private ?string $contents = null;
+
+    /** @var array{kind: string, webGuard: bool, problem: string|null}|null */
+    private ?array $inspection = null;
 
     public function __construct(string $path)
     {
@@ -61,15 +64,36 @@ class MigrationFile
     public function getContents(): string
     {
         if ($this->contents === null) {
-            $raw = @file_get_contents($this->path);
-            if ($raw === false) {
-                throw new \RuntimeException('Не удалось прочитать файл миграции: ' . $this->path);
-            }
-            $raw = preg_replace('~^\xEF\xBB\xBF~', '', $raw) ?? $raw;
-            $this->contents = str_replace(["\r\n", "\r"], "\n", $raw);
+            $this->contents = $this->read();
         }
 
         return $this->contents;
+    }
+
+    /**
+     * Файл на диске тот же, по которому построен план.
+     *
+     * @throws PlanException если файл заменили после начала прогона
+     */
+    public function assertUnchanged(): void
+    {
+        if (hash('sha256', $this->read()) !== $this->getChecksum()) {
+            throw new PlanException(
+                'Файл миграции ' . $this->name . ' изменился во время прогона. '
+                . 'Дождитесь конца выкладки файлов и повторите запуск.'
+            );
+        }
+    }
+
+    private function read(): string
+    {
+        $raw = @file_get_contents($this->path);
+        if ($raw === false) {
+            throw new \RuntimeException('Не удалось прочитать файл миграции: ' . $this->path);
+        }
+        $raw = preg_replace('~^\xEF\xBB\xBF~', '', $raw) ?? $raw;
+
+        return str_replace(["\r\n", "\r"], "\n", $raw);
     }
 
     public function getChecksum(): string
@@ -91,6 +115,12 @@ class MigrationFile
         return preg_match('~^(\d{8}_\d{4})__~', $this->name, $match) ? $match[1] : null;
     }
 
+    /** Имя соответствует конвенции `ГГГГММДД_ЧЧММ__имя.php`: только такие файлы — миграции. */
+    public function isConventional(): bool
+    {
+        return (bool)preg_match('~^\d{8}_\d{4}__[A-Za-z0-9_.\-]+\.php$~', $this->name);
+    }
+
     /**
      * Имена миграций из `@depends` (с расширением `.php`, без повторов).
      *
@@ -98,29 +128,27 @@ class MigrationFile
      */
     public function getDepends(): array
     {
-        return $this->annotation('depends');
+        return MigrationAnnotations::names($this->getContents(), MigrationAnnotations::DEPENDS);
     }
 
     /** Старое имя из `@renamed-from` или null. */
     public function getRenamedFrom(): ?string
     {
-        return $this->annotation('renamed-from')[0] ?? null;
+        return MigrationAnnotations::names($this->getContents(), MigrationAnnotations::RENAMED_FROM)[0] ?? null;
     }
 
-    /** @return array<int, string> */
-    private function annotation(string $tag): array
+    /**
+     * Вид миграции и причина, по которой её нельзя выполнить; см. `MigrationInspector`.
+     *
+     * @return array{kind: string, webGuard: bool, problem: string|null}
+     */
+    public function inspect(): array
     {
-        $found = [];
-        if (preg_match_all('~^[ \t]*(?://|\#|/\*+|\*)[ \t]*@' . $tag . '[ \t]+([A-Za-z0-9_.\-]+)~m', $this->getContents(), $m)) {
-            foreach ($m[1] as $name) {
-                if (substr($name, -4) !== '.php') {
-                    $name .= '.php';
-                }
-                $found[$name] = $name;
-            }
+        if ($this->inspection === null) {
+            $this->inspection = (new MigrationInspector())->inspect($this->getContents());
         }
 
-        return array_values($found);
+        return $this->inspection;
     }
 
     /**
@@ -134,6 +162,6 @@ class MigrationFile
      */
     public function isLegacyBootstrap(): bool
     {
-        return (bool)preg_match('~\bMODX_API_MODE\b~', $this->getContents());
+        return $this->inspect()['kind'] === MigrationInspector::KIND_LEGACY;
     }
 }
