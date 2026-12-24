@@ -217,7 +217,7 @@ class SqlErrorTest extends CliTestCase
         self::assertStringContainsString('[WARN] Ошибка SQL', $this->output('20260101_0001__a.php'));
 
         $this->config['sql_errors_paths'] = ['lib'];
-        $this->migration('20260101_0002__b.php', $body);
+        $this->migration('20260101_0002__b.php', $body . ' echo 2;');
         $this->assertCode(1, $this->mx('up'));
 
         $this->config['sql_errors_paths'] = ['нет-такого'];

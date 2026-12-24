@@ -6,6 +6,7 @@
 
 namespace MxMigrations\Platform\Modx2;
 
+use MxMigrations\Config\JournalName;
 use MxMigrations\Config\ProjectConfig;
 use MxMigrations\Core\MigrationRunner;
 use MxMigrations\Core\SecretMasker;
@@ -54,17 +55,25 @@ class Site
     public function modx(): \modX
     {
         if ($this->modx === null) {
+            $this->assertJournalName();
             $this->modx = $this->boot();
         }
 
         return $this->modx;
     }
 
+    /** До обращения к базе: иначе вместо причины пользователь увидит ошибку MySQL. */
+    private function assertJournalName(): void
+    {
+        $core = $this->corePath();
+        JournalName::assertFits($this->config->getId(), $core, defined('MODX_CONFIG_KEY') ? MODX_CONFIG_KEY : 'config');
+    }
+
     private function boot(): \modX
     {
         $index = $this->config->getModxRoot() . '/index.php';
         if (!is_file($index)) {
-            throw new \RuntimeException('index.php MODX не найден: ' . $index);
+            throw new \InvalidArgumentException('По пути modx_root нет MODX: ' . $index);
         }
         if (!defined('MODX_API_MODE')) {
             define('MODX_API_MODE', true);

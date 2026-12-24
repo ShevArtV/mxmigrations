@@ -70,6 +70,12 @@ class RunPolicy
         $this->checkUser = $checkUser;
     }
 
+    /** @return array<int, string> ключи конфига, которые читает эта политика */
+    public static function keys(): array
+    {
+        return array_merge(array_keys(self::CHOICES), ['sql_errors_paths', 'legacy_timeout', 'check_user']);
+    }
+
     public function getSqlErrors(): string
     {
         return $this->values['sql_errors'];
