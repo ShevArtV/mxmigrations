@@ -31,6 +31,8 @@ class RunPolicy
 
     /** @var array<string, string> */
     private array $values = [];
+    /** @var array<int, string> */
+    private array $sqlErrorPaths = [];
     private int $legacyTimeout;
     private bool $checkUser;
 
@@ -45,6 +47,14 @@ class RunPolicy
                 );
             }
             $this->values[$key] = $value;
+        }
+
+        foreach ((array)($config['sql_errors_paths'] ?? []) as $path) {
+            if (!is_string($path) || !is_dir($path)) {
+                throw new \InvalidArgumentException('sql_errors_paths в конфиге — список существующих каталогов; не найден: '
+                    . (is_string($path) ? $path : gettype($path)) . '.');
+            }
+            $this->sqlErrorPaths[] = $path;
         }
 
         $timeout = $config['legacy_timeout'] ?? self::DEFAULT_LEGACY_TIMEOUT;
@@ -63,6 +73,12 @@ class RunPolicy
     public function getSqlErrors(): string
     {
         return $this->values['sql_errors'];
+    }
+
+    /** @return array<int, string> каталоги, ошибки SQL в коде которых валят миграцию как её собственные */
+    public function getSqlErrorPaths(): array
+    {
+        return $this->sqlErrorPaths;
     }
 
     public function requiresWebGuard(): bool
