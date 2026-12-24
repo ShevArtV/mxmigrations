@@ -147,7 +147,7 @@ class PlanBuilder
         $name = $record->getName();
 
         return 'Миграция ' . $name . ' начата ' . date('Y-m-d H:i', $record->getAppliedAt())
-            . ', но чем закончилась, неизвестно: процесс прерван. Проверьте базу и решите: journal:resolve ' . $name
+            . ', но не закончена: прогон ещё идёт или был прерван. Если он не идёт, проверьте базу и решите: journal:resolve ' . $name
             . ' --as=applied --apply (изменения внесены) или --as=retry --apply (выполнить заново).';
     }
 

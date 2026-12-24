@@ -129,6 +129,11 @@ class MigrationRunner
            отказ настоящего: он служит предпроверкой до выкладки. */
         $errors = PlanReport::blockers($plan, $this->strictOrder, $allowOutOfOrder);
         if ($errors && !$dryRun) {
+            if ($plan['interrupted']) {
+                /* Незаконченная миграция может выполняться прямо сейчас: это не ошибка плана. */
+                $this->acquireLock();
+                $this->lock->release();
+            }
             throw new PlanException(implode(PHP_EOL, $errors));
         }
 
@@ -157,9 +162,7 @@ class MigrationRunner
             return $result;
         }
 
-        if (!$this->lock->acquire()) {
-            throw new \RuntimeException('Миграции уже выполняет другой процесс — прогон отменён.');
-        }
+        $this->acquireLock();
 
         try {
             $this->journal->ensureTable();
@@ -238,6 +241,13 @@ class MigrationRunner
     {
         if (mb_strlen($appliedBy, 'UTF-8') > self::MAX_APPLIED_BY || !mb_check_encoding($appliedBy, 'UTF-8')) {
             throw new PlanException('Поле «кто применил» (--by) — не длиннее ' . self::MAX_APPLIED_BY . ' символов, в UTF-8.');
+        }
+    }
+
+    private function acquireLock(): void
+    {
+        if (!$this->lock->acquire()) {
+            throw new \RuntimeException('Миграции уже выполняет другой процесс — прогон отменён.');
         }
     }
 
