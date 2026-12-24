@@ -20,6 +20,8 @@ final class ModelBuilder
     /** @return array{added: array<int, string>, changed: array<int, string>, removed: array<int, string>} */
     public function build(string $schemaPath, string $modelPath, bool $apply): array
     {
+        /* Имена из схемы становятся путями: сначала проверка, потом сборка. */
+        $schema = new SchemaDocument($schemaPath);
         $root = sys_get_temp_dir() . '/mxmigrations-model-' . getmypid() . '-' . bin2hex(random_bytes(4));
         try {
             if (!@mkdir($root, 0775, true) && !is_dir($root)) { throw new \RuntimeException('Не удалось создать ' . $root); }
@@ -30,7 +32,7 @@ final class ModelBuilder
                 throw new \RuntimeException('xPDO не разобрал схему ' . $schemaPath . ' — проверьте её XML.');
             }
             $this->files->normalize($root);
-            $built = $this->files->generatedRoot($root, (new SchemaDocument($schemaPath))->getPackage());
+            $built = $this->files->generatedRoot($root, $schema->getPackage());
             if ((new ModelMetadata($built))->isEmpty()) {
                 throw new \RuntimeException('Схема ' . $schemaPath . ' не описывает ни одного объекта — модель не тронута.');
             }
