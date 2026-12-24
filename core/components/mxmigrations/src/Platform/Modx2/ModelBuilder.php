@@ -3,6 +3,7 @@
 namespace MxMigrations\Platform\Modx2;
 
 use MxMigrations\Model\ModelFilesystem;
+use MxMigrations\Model\ModelMetadata;
 use MxMigrations\Model\SchemaDocument;
 
 final class ModelBuilder
@@ -25,13 +26,23 @@ final class ModelBuilder
             $manager = $this->modx->getManager();
             $generator = $manager ? $manager->getGenerator() : null;
             if (!$generator) { throw new \RuntimeException('xPDO generator недоступен.'); }
-            $generator->parseSchema($schemaPath, $root . '/');
+            if (!$generator->parseSchema($schemaPath, $root . '/')) {
+                throw new \RuntimeException('xPDO не разобрал схему ' . $schemaPath . ' — проверьте её XML.');
+            }
             $this->files->normalize($root);
             $built = $this->files->generatedRoot($root, (new SchemaDocument($schemaPath))->getPackage());
-            $managed = static function (string $relative): bool {
+            if ((new ModelMetadata($built))->isEmpty()) {
+                throw new \RuntimeException('Схема ' . $schemaPath . ' не описывает ни одного объекта — модель не тронута.');
+            }
+            $previous = new ModelMetadata($modelPath);
+            /* Третий аргумент пуст, когда файл хотят удалить: чужой файл в mysql/ остаётся. */
+            $managed = static function (string $relative, string $path, ?string $replacement) use ($previous): bool {
                 $relative = str_replace('\\', '/', strtolower($relative));
-                return strpos($relative, 'mysql/') === 0
-                    || basename($relative) === 'metadata.mysql.php';
+                if (basename($relative) === 'metadata.mysql.php') {
+                    return $replacement !== null;
+                }
+
+                return strpos($relative, 'mysql/') === 0 && ($replacement !== null || $previous->owns($relative));
             };
             $diff = $this->files->diff($modelPath, $built, $managed);
             if ($apply) { $this->files->apply($modelPath, $built, $managed); }
