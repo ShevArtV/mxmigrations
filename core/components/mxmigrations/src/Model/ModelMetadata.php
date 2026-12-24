@@ -23,6 +23,12 @@ final class ModelMetadata
             foreach (token_get_all((string)file_get_contents((string)$path)) as $token) {
                 if (is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING) {
                     $parts = explode('\\', strtolower(trim($token[1], '\'"')));
+                    if ($parts === ['class_map']) {
+                        /* До списка классов стоят версия схемы и пространство имён. */
+                        $this->classes = [];
+
+                        continue;
+                    }
                     $this->classes[(string)end($parts)] = true;
                 }
             }
