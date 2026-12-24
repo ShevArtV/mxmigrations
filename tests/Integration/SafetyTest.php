@@ -33,7 +33,10 @@ class SafetyTest extends CliTestCase
         $this->migration('20260101_0001__a.php', '$modx->exec("LOCK TABLES ' . $this->journal() . ' WRITE");' . $ending);
 
         $started = microtime(true);
-        $this->assertCode($ending === '' ? 0 : ($ending === 'exit(0);' ? 1 : 255), $this->mx('up'));
+        $result = $this->mx('up');
+        /* После фатальной ошибки PHP 7.4 завершает процесс с кодом 255, PHP 8 — с нашим кодом 1. */
+        $fatal = strpos($ending, 'str_repeat') === 0 && PHP_VERSION_ID < 80000;
+        $this->assertCode($ending === '' ? 0 : ($fatal ? 255 : 1), $result);
         self::assertLessThan(10, microtime(true) - $started);
         self::assertSame($ending === '' ? 'applied' : 'failed', $this->statuses()['20260101_0001__a.php']);
     }

@@ -21,7 +21,8 @@ class SqlErrorTest extends CliTestCase
             . ' ? "" : "MODX\\\\Revolution\\\\"; $chunk = $c . "modChunk"; $category = $c . "modCategory"; ';
         $parent = $set . '$o = $modx->newObject($category); $o->set("id", 1); ';
         $break = '$modx->loadClass($chunk); $modx->newObject($chunk);'
-            . ' $modx->map[$chunk]["fieldMeta"]["nope"] = ["phptype" => "string"]; $modx->map[$chunk]["fields"]["nope"] = ""; ';
+            . ' $m = $modx->map[$chunk]; $m["fieldMeta"]["nope"] = ["phptype" => "string"]; $m["fields"]["nope"] = "";'
+            . ' $modx->map[$chunk] = $m; ';
 
         return [
             'getObject' => [$set . '$modx->getObject($chunk, ["name" => "x"]);', $set . '$modx->getObject($chunk, ["nope" => 1]);'],
