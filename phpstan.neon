@@ -1,0 +1,43 @@
+# Статический анализ пакета. Запуск — composer analyse, обязателен перед сборкой.
+parameters:
+    level: 5
+    phpVersion: 70400
+    paths:
+        - core/components/mxmigrations
+        - modxbuilder/mxmigrations
+        - tests
+    excludePaths:
+        # Образец конфига называет классы проекта, которых здесь нет.
+        - core/components/mxmigrations/docs/config.example.php
+    scanDirectories:
+        - vendor/modx/revolution/core/model/modx
+        - vendor/modx/revolution/core/xpdo
+    bootstrapFiles:
+        - tests/phpstan-bootstrap.php
+    ignoreErrors:
+        # Запас памяти освобождают перед записью журнала: читать его незачем.
+        -
+            identifier: property.onlyWritten
+            path: core/components/mxmigrations/src/Core/RunGuard.php
+        # В MODX $pdo объявлен как PDO, но без соединения он равен null.
+        -
+            identifier: instanceof.alwaysTrue
+            path: core/components/mxmigrations/src/Platform/Modx2/ModxExecutor.php
+        # Файлы, которые подключают MODX сами: $modx и настройки базы появляются из его конфига.
+        -
+            identifier: variable.undefined
+            paths:
+                - modxbuilder/mxmigrations/build/resolvers/resolvers.php
+                - modxbuilder/mxmigrations/install.package.php
+                - tests/Integration/CliTestCase.php
+                - tests/Integration/fixtures/cleanup.php
+        -
+            identifiers:
+                - ternary.alwaysTrue
+                - class.notFound
+            path: modxbuilder/mxmigrations/build/build.package.php
+        -
+            identifiers:
+                - ternary.alwaysTrue
+                - requireOnce.fileNotFound
+            path: modxbuilder/mxmigrations/install.package.php
